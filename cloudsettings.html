@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AmogOs Cloud Account Settings</title>
+<style>
+:root{--bg:#f3f3f3;--sf:#fff;--bd:#0000001f;--tx:#1b1b1b;--dim:#605e5c;--acc:#0067c0;--accx:#fff;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#1f1f1f;--sf:#2b2b2b;--bd:#ffffff1f;--tx:#fff;--dim:#ffffff9e;--acc:#4cc2ff;--accx:#000}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif}
+button,input{font:inherit;color:inherit}
+button{background:var(--sf);border:1px solid var(--bd);border-radius:6px;padding:7px 16px;cursor:pointer}
+button:hover{filter:brightness(.95)}button.pri{background:var(--acc);color:var(--accx);border-color:transparent;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+input{width:100%;background:var(--sf);border:1px solid var(--bd);border-bottom:2px solid var(--dim);border-radius:6px;padding:8px 10px;margin:4px 0 12px;outline:0}
+input:focus{border-bottom-color:var(--acc)}
+label{font-size:12px;color:var(--dim)}
+header{display:flex;align-items:center;gap:10px;padding:12px 24px;background:var(--sf);border-bottom:1px solid var(--bd)}
+header b{font-size:16px;flex:1}
+.av{width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#4cc2ff,#8b5cf6);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:600;overflow:hidden;flex:none}
+.av img{width:100%;height:100%;object-fit:cover}.av.big{width:96px;height:96px;font-size:36px}
+.wrap{display:flex;max-width:960px;margin:0 auto;padding:20px;gap:20px}
+nav{width:200px;flex:none}
+nav a{display:block;padding:9px 14px;border-radius:6px;color:inherit;text-decoration:none;cursor:pointer}
+nav a:hover{background:var(--bd)}nav a.on{background:var(--sf);box-shadow:inset 3px 0 var(--acc);font-weight:600}
+main{flex:1;min-width:0}
+h2{margin:0 0 14px;font-weight:600;font-size:24px}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:8px;padding:18px;margin-bottom:14px}
+.card h3{margin:0 0 4px;font-size:15px}.card p{margin:4px 0 12px;color:var(--dim)}
+.row{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.msg{min-height:20px;margin:0}.ok{color:#188038}.err{color:#d93025}
+.login{max-width:380px;margin:60px auto;padding:0 20px}
+@media(max-width:640px){.wrap{flex-direction:column;padding:12px}nav{width:auto;display:flex;overflow-x:auto}nav a{white-space:nowrap}}
+</style>
+</head>
+<body>
+<header><span class="av" style="background:#4cc2ff;color:#000">A</span><b>AmogOs Cloud Account</b><span id="who" class="row"></span></header>
+<div id="app"></div>
+
+<script>
+"use strict";
+/* Same public Supabase project the OS uses. The publishable key is safe here: Row Level Security keeps each account's data private. */
+const CLOUD={url:'https://mcqpodbwtwhjhkycwhzf.supabase.co',key:'sb_publishable_a9xAXPeYwoNgNwRaCkx8RQ_0RrQ3gtV'};
+const $=(s,e=document)=>e.querySelector(s),esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let L;try{L=localStorage;L.getItem('x')}catch(e){const m={};L={getItem:k=>m[k]||null,setItem:(k,v)=>{m[k]=v},removeItem:k=>{delete m[k]}}}
+let SES=null,USER=null,TAB='info';
+
+async function api(path,o={}){
+  const h={apikey:CLOUD.key,'Content-Type':'application/json'};
+  if(o.token)h.Authorization='Bearer '+o.token;
+  const r=await fetch(CLOUD.url+path,{method:o.method||'GET',headers:h,body:o.body?JSON.stringify(o.body):undefined});
+  let j=null;try{j=await r.json()}catch(e){}
+  return{ok:r.ok,status:r.status,j};
+}
+function keep(j){SES={at:j.access_token,rt:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000-60000};USER=j.user||USER;L.setItem('amogos.cs',JSON.stringify({rt:SES.rt}))}
+async function token(){
+  if(SES&&Date.now()<SES.exp)return SES.at;
+  const r=await api('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:SES&&SES.rt}});
+  if(!r.ok)throw new Error('auth');keep(r.j);return SES.at;
+}
+async function restore(){
+  try{const s=JSON.parse(L.getItem('amogos.cs'));if(!s||!s.rt)return false;
+    const r=await api('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:s.rt}});
+    if(!r.ok){L.removeItem('amogos.cs');return false}keep(r.j);return true}catch(e){return false}
+}
+const meta=()=>(USER&&USER.user_metadata)||{};
+const name=()=>meta().display_name||(USER&&USER.email?USER.email.split('@')[0]:'');
+const avatar=(c)=>meta().avatar?`<span class="av ${c||''}"><img src="${esc(meta().avatar)}" alt=""></span>`:`<span class="av ${c||''}">${esc((name()[0]||'?').toUpperCase())}</span>`;
+async function updateUser(body){
+  const r=await api('/auth/v1/user',{method:'PUT',token:await token(),body});
+  if(!r.ok)throw new Error((r.j&&(r.j.msg||r.j.error_description))||'Something went wrong.');
+  USER=r.j;
+}
+const say=(id,t,ok)=>{const m=$(id);if(m){m.textContent=t;m.className='msg '+(ok?'ok':'err')}};
+
+/* ----- sign in ----- */
+function loginView(){
+  $('#who').innerHTML='';
+  $('#app').innerHTML=`<div class="login"><div class="card"><h2 style="font-size:22px">Sign in</h2><p>Use the email and password from your AmogOs account.</p>
+  <label>Email</label><input id="e" type="email" autocomplete="username"><label>Password</label><input id="p" type="password" autocomplete="current-password">
+  <p id="m" class="msg"></p><button class="pri" id="go">Sign in</button></div></div>`;
+  const go=async()=>{
+    const email=$('#e').value.trim().toLowerCase(),pw=$('#p').value;
+    if(!email||!pw)return say('#m','Enter your email and password.');
+    say('#m','Signing in…',true);
+    try{const r=await api('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password:pw}});
+      if(!r.ok)return say('#m',r.status===400||r.status===401?'That email or password isn’t right.':'Couldn’t reach the server.');
+      keep(r.j);mainView()}catch(e){say('#m','Couldn’t reach the server. Check your connection.')}
+  };
+  $('#go').onclick=go;$('#p').onkeydown=e=>{if(e.key==='Enter')go()};
+}
+
+/* ----- signed in ----- */
+const TABS=[['info','Your info'],['security','Security'],['storage','Cloud storage'],['privacy','Privacy']];
+function mainView(){
+  $('#who').innerHTML=`${avatar()}<span>${esc(name())}</span><button id="out">Sign out</button>`;
+  $('#out').onclick=()=>{L.removeItem('amogos.cs');SES=USER=null;loginView()};
+  $('#app').innerHTML=`<div class="wrap"><nav>${TABS.map(t=>`<a data-t="${t[0]}" class="${t[0]===TAB?'on':''}">${t[1]}</a>`).join('')}</nav><main id="pg"></main></div>`;
+  $('nav').onclick=e=>{const t=e.target.dataset.t;if(t){TAB=t;mainView()}};
+  ({info:infoTab,security:securityTab,storage:storageTab,privacy:privacyTab})[TAB]($('#pg'));
+}
+
+function infoTab(pg){
+  pg.innerHTML=`<h2>Your info</h2>
+  <div class="card"><h3>Profile picture</h3><p>This shows up on your AmogOs sign in and Start menu.</p>
+    <div class="row">${avatar('big')}<div><button id="up">Change picture</button> <button id="rm" ${meta().avatar?'':'disabled'}>Remove</button>
+    <input id="f" type="file" accept="image/*" hidden></div></div><p id="m1" class="msg"></p></div>
+  <div class="card"><h3>Display name</h3><p>This is the name people see instead of your email.</p>
+    <input id="dn" maxlength="40" value="${esc(meta().display_name||'')}" placeholder="${esc(name())}">
+    <button class="pri" id="sn">Save name</button> <span id="m2" class="msg"></span></div>
+  <div class="card"><h3>Email</h3><p>${esc(USER.email)}</p><label>Signed up ${esc(new Date(USER.created_at).toLocaleDateString())}</label></div>`;
+  $('#up',pg).onclick=()=>$('#f',pg).click();
+  $('#f',pg).onchange=e=>{
+    const f=e.target.files[0];if(!f)return;
+    const img=new Image(),u=URL.createObjectURL(f);
+    img.onload=async()=>{ // center-crop to a small square so it stays tiny
+      const c=document.createElement('canvas');c.width=c.height=128;const s=Math.min(img.width,img.height);
+      c.getContext('2d').drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,128,128);URL.revokeObjectURL(u);
+      say('#m1','Saving…',true);
+      try{await updateUser({data:{avatar:c.toDataURL('image/jpeg',.82)}});mainView()}catch(x){say('#m1',x.message)}
+    };
+    img.onerror=()=>say('#m1','That file isn’t a picture I can open.');img.src=u;
+  };
+  $('#rm',pg).onclick=async()=>{try{await updateUser({data:{avatar:null}});mainView()}catch(x){say('#m1',x.message)}};
+  $('#sn',pg).onclick=async()=>{
+    const v=$('#dn',pg).value.trim();say('#m2','Saving…',true);
+    try{await updateUser({data:{display_name:v||null}});mainView()}catch(x){say('#m2',x.message)}
+  };
+}
+
+function securityTab(pg){
+  pg.innerHTML=`<h2>Security</h2>
+  <div class="card"><h3>Change password</h3><p>Use at least 8 characters.</p>
+    <label>Current password</label><input id="o" type="password" autocomplete="current-password">
+    <label>New password</label><input id="n" type="password" autocomplete="new-password">
+    <label>Re-enter new password</label><input id="n2" type="password" autocomplete="new-password">
+    <button class="pri" id="cp">Change password</button> <span id="m1" class="msg"></span></div>
+  <div class="card"><h3>Sign out everywhere else</h3><p>Ends your AmogOs cloud session on every other device. You stay signed in here.</p>
+    <button id="so">Sign out other devices</button> <span id="m2" class="msg"></span></div>`;
+  $('#cp',pg).onclick=async()=>{
+    const o=$('#o',pg).value,n=$('#n',pg).value;
+    if(n.length<8)return say('#m1','Choose a password with at least 8 characters.');
+    if(n!==$('#n2',pg).value)return say('#m1','The new passwords don’t match.');
+    say('#m1','Checking…',true);
+    try{const r=await api('/auth/v1/token?grant_type=password',{method:'POST',body:{email:USER.email,password:o}});
+      if(!r.ok)return say('#m1','Your current password isn’t right.');keep(r.j);
+      await updateUser({password:n});say('#m1','Password changed. Use it next time you sign in to the OS.',true);
+      ['#o','#n','#n2'].forEach(s=>$(s,pg).value='')}catch(x){say('#m1',x.message)}
+  };
+  $('#so',pg).onclick=async()=>{
+    try{const r=await api('/auth/v1/logout?scope=others',{method:'POST',token:await token()});
+      say('#m2',r.ok?'Other devices were signed out.':'Couldn’t do that right now.',r.ok)}catch(x){say('#m2','Couldn’t do that right now.')}
+  };
+}
+
+async function storageTab(pg){
+  pg.innerHTML=`<h2>Cloud storage</h2><div class="card"><h3>The Cloud folder</h3><p id="st">Counting your files…</p></div>
+  <div class="card"><h3>Backup</h3><p id="bk">Checking…</p></div>`;
+  try{
+    const t=await token(),h={apikey:CLOUD.key,Authorization:'Bearer '+t,Prefer:'count=exact',Range:'0-0'};
+    const r=await fetch(CLOUD.url+'/rest/v1/cloud_files?select=path&type=eq.f',{headers:h});
+    const n=(r.headers.get('content-range')||'').split('/')[1];
+    $('#st',pg).textContent=r.ok?`${n||0} file${n==1?'':'s'} synced. Files can be up to 10 MB each.`:'Couldn’t read your files right now.';
+    const b=await api('/rest/v1/cloud_backups?select=updated_at&limit=1',{token:t});
+    $('#bk',pg).textContent=b.ok&&b.j&&b.j[0]?'Last backup: '+new Date(b.j[0].updated_at).toLocaleString():'No backup saved yet. Save one in the OS under Settings > Backup.';
+  }catch(e){$('#st',pg).textContent='Couldn’t reach the cloud.';$('#bk',pg).textContent=''}
+}
+
+function privacyTab(pg){
+  pg.innerHTML=`<h2>Privacy</h2><div class="card"><h3>What AmogOs Cloud keeps</h3>
+  <p>Your email, display name, profile picture, the files in your Cloud folder, and your latest settings backup. Each account can only read its own data.</p></div>
+  <div class="card"><h3>Delete your account</h3><p>Account deletion can’t be done from this page. Ask the AmogOs developer to remove your account and data.</p></div>`;
+}
+
+(async()=>{(await restore())?mainView():loginView()})();
+</script>
+</body>
+</html>
